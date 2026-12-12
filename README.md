@@ -1,4 +1,4 @@
-# Prévision de l'incidence des syndromes grippaux en France — réseau Sentinelles
+# Prévision de l'incidence des syndromes grippaux en France (réseau Sentinelles)
 
 ![Python](https://img.shields.io/badge/python-3.14-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
@@ -17,13 +17,13 @@ statistiques classiques, de machine learning et d'un modèle profond.
 > **À propos de ce projet.** Docteur en biotechnologie, j'ai l'habitude des données biomédicales et de leur
 > interprétation. Ce projet met en pratique la **prévision de série temporelle**
 > de bout en bout : exploration, saisonnalité, modélisation, et surtout
-> **évaluation honnête par backtest** — la partie que l'on néglige le plus
+> **évaluation honnête par backtest**, la partie que l'on néglige le plus
 > souvent.
 
 ![Incidence hebdomadaire des syndromes grippaux en France, 1990-2026](results/figures/02_serie_complete.png)
 
 *Trente saisons grippales. En rouge, l'hiver 2020-2021 : les mesures COVID ont
-fait quasi disparaître la grippe — une rupture qu'aucun modèle ne peut anticiper.*
+fait quasi disparaître la grippe. Aucun modèle ne pouvait anticiper cette rupture.*
 
 ---
 
@@ -44,20 +44,19 @@ hebdomadaire estimée pour la France (`geo=PAY`) et par région (`geo=REG`).
 - Saison typique : pic entre fin décembre et mi-février (semaine ISO ~6), creux
   l'été (semaine ~32), amplitude qui varie d'un facteur 3 à 5 selon les années.
 - **Anomalie franche en 2020-2021** : les mesures COVID ont fait quasi disparaître
-  la grippe (pic à 59 / 100 000 contre 314 la saison précédente) — cas d'école
+  la grippe (pic à 59 / 100 000 contre 314 la saison précédente), un cas d'école
   pour discuter la robustesse d'un modèle.
 
 **Enrichissement optionnel** (features exogènes) :
 
-- **Météo-France** — données SYNOP publiques (température, humidité) : la
+- **Météo-France** : données SYNOP publiques (température, humidité) : la
   circulation grippale est liée aux conditions hivernales.
-- **Indicateurs annexes Sentinelles** — IRA (infections respiratoires aiguës),
+- **Indicateurs annexes Sentinelles** : IRA (infections respiratoires aiguës),
   diarrhée aiguë, comme régresseurs corrélés.
-- Calendrier des **vacances scolaires** (data.gouv.fr) — effet sur les contacts.
+- Calendrier des **vacances scolaires** (data.gouv.fr), pour l'effet sur les contacts.
 
-**Volumétrie** : quelques Mo. Petite en octets mais **riche en structure** —
-c'est le nombre de cycles saisonniers (30+ saisons) qui compte pour une série
-temporelle, pas le poids du fichier.
+**Volumétrie** : quelques Mo seulement. Pour une série temporelle, ce qui compte
+est le nombre de cycles saisonniers (plus de 30 saisons ici), pas le poids du fichier.
 
 ---
 
@@ -95,26 +94,26 @@ synthèse rédigée dans [`reports/synthese.md`](reports/synthese.md).
 
 ## Compétences démontrées
 
-- **Séries temporelles** — décomposition, stationnarité, autocorrélation,
+- **Séries temporelles** : décomposition, stationnarité, autocorrélation,
   saisonnalité, modèles SARIMA et lissage exponentiel.
-- **Machine learning appliqué au temporel** — construction de features de
+- **Machine learning appliqué au temporel** : construction de features de
   décalage, validation croisée à origine glissante (sans fuite du futur),
   modèles d'ensemble.
-- **Deep learning** — LSTM sous Keras 3, avec un regard critique sur le rapport
+- **Deep learning** : LSTM sous Keras 3, avec un regard critique sur le rapport
   gain / complexité (conclusion : il ne se justifie pas ici).
-- **Évaluation rigoureuse** — backtest, métriques adaptées (MASE), évaluation
+- **Évaluation rigoureuse** : backtest, métriques adaptées (MASE), évaluation
   spécifique du pic épidémique, test sur une saison anormale.
-- **Communication** — narration claire, figures de prévision avec intervalles,
+- **Communication** : narration claire, figures de prévision avec intervalles,
   recommandation argumentée.
 
 ---
 
-## Résultats (backtest 2016-2024, MASE — < 1 = mieux que le naïf saisonnier)
+## Résultats (backtest 2016-2024, MASE : < 1 = mieux que le naïf saisonnier)
 
 - **SARIMA et Fourier + ARIMA battent le naïf saisonnier** à tous les horizons,
   surtout à court terme (MASE ~0,5 à 1 semaine, ~0,8-0,9 à 4 semaines).
 - **Fourier + ARIMA** (régression harmonique + erreurs ARIMA) fait aussi bien que
-  SARIMA pour une fraction du temps de calcul — le meilleur rapport qualité/coût.
+  SARIMA pour une fraction du temps de calcul. C'est le meilleur rapport qualité/coût.
 - **Le gradient boosting et le LSTM n'apportent rien** sur cette série nationale
   seule : la relation est courte et déjà bien captée par un modèle statistique.
   Ils redeviendraient pertinents avec les 13 régions en parallèle et des variables
@@ -144,7 +143,7 @@ figées dans [`requirements.txt`](requirements.txt).
 - **Réseau Sentinelles**, Inserm / Sorbonne Université, `https://www.sentiweb.fr`.
   Données publiques. Citation demandée : *Équipe de Surveillance et modélisation
   des maladies transmissibles, réseau Sentinelles (IRD/Inserm/Sorbonne Université).*
-- **Météo-France** — données publiques SYNOP, `https://donneespubliques.meteofrance.fr`.
+- **Météo-France** : données publiques SYNOP, `https://donneespubliques.meteofrance.fr`.
 - Hyndman RJ, Athanasopoulos G. **Forecasting: Principles and Practice.**
   (référence méthodologique, notamment MASE et backtest à origine glissante).
 

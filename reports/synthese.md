@@ -1,4 +1,4 @@
-# Synthèse — Prévision des syndromes grippaux en France (réseau Sentinelles)
+# Synthèse : prévision des syndromes grippaux en France (réseau Sentinelles)
 
 ## Question
 
@@ -41,7 +41,7 @@ des mesures COVID : pic à 59/100 000 contre 314 l'année précédente).
   de SARIMA. SARIMA est juste derrière.
 - Le **gradient boosting** est compétitif à 1-2 semaines puis se dégrade le plus vite
   (récursion).
-- **Holt-Winters** est instable sur cette série (tendance qui s'emballe selon la fenêtre) —
+- **Holt-Winters** est instable sur cette série (tendance qui s'emballe selon la fenêtre), il est
   écarté.
 - Le **LSTM** (notebook 05) fait moins bien que SARIMA (MAE ~19 vs ~11 à 1 semaine) pour un
   coût d'entraînement très supérieur : trop peu de données sur une seule série univariée.

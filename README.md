@@ -3,6 +3,12 @@
 ![Python](https://img.shields.io/badge/python-3.14-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 
+### [→ Voir la présentation interactive](https://maximevigier.github.io/grippe-france-prevision/)
+
+[![Aperçu de la présentation interactive](site/captures/01_accueil.png)](https://maximevigier.github.io/grippe-france-prevision/)
+
+*Page web interactive (D3.js) : exploration des 36 saisons, rejeu du backtest semaine par semaine, comparaison des modèles. Générée depuis le dépôt par [`site/build_data.py`](site/build_data.py), source dans [`docs/`](docs/).*
+
 Prévision hebdomadaire de l'**incidence des syndromes grippaux en France
 métropolitaine** à partir de l'historique de surveillance du **réseau
 Sentinelles** (Inserm / Sorbonne Université), avec comparaison de modèles

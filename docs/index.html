@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prévoir la grippe en France · Maxime Vigier</title>
+<meta name="description" content="Prévision hebdomadaire des syndromes grippaux en France à partir de 36 ans de données du réseau Sentinelles : SARIMA, Fourier + ARIMA, gradient boosting, LSTM et backtest à origine glissante.">
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Fraunces";src:url(fonts/fraunces.woff2) format("woff2");font-weight:300 700;font-display:swap}
+@font-face{font-family:"Geist";src:url(fonts/geist.woff2) format("woff2");font-weight:300 700;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url(fonts/geist-mono.woff2) format("woff2");font-weight:400 500;font-display:swap}
+
+:root{
+  --bg:#0b0d10; --bg2:#111419; --bg3:#161a20;
+  --line:#21252c; --line2:#2d323a;
+  --ink:#ece7df; --muted:#a1a6ae; --faint:#686e78;
+  --acc:#ff6b47; --acc-soft:rgba(255,107,71,.14);
+  --amber:#e4b45e; --sky:#7fb3c8;
+  --serif:"Fraunces",Georgia,serif; --sans:"Geist",system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
+  --maxw:1180px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+html,body{overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+::selection{background:var(--acc);color:#120806}
+a{color:inherit;text-decoration-color:var(--line2);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--acc)}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 32px}
+.mono{font-family:var(--mono);font-feature-settings:"tnum"}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- barre du haut ---------- */
+.top{position:fixed;inset:0 0 auto 0;z-index:20;height:56px;display:flex;align-items:center;
+  background:rgba(11,13,16,.72);backdrop-filter:blur(14px) saturate(140%);border-bottom:1px solid transparent;transition:border-color .3s}
+.top.scrolled{border-bottom-color:var(--line)}
+.top .wrap{display:flex;align-items:center;gap:28px;width:100%}
+.brand{font:500 13px var(--mono);letter-spacing:.02em;color:var(--ink);text-decoration:none;white-space:nowrap}
+.brand b{color:var(--acc);font-weight:500}
+.top nav{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+.top nav a{font:400 12.5px var(--mono);color:var(--faint);text-decoration:none;padding:6px 10px;border-radius:6px;white-space:nowrap;transition:color .2s,background .2s}
+.top nav a:hover{color:var(--ink)}
+.top nav a.on{color:var(--ink);background:var(--bg3)}
+.progress{position:absolute;left:0;bottom:-1px;height:1px;background:var(--acc);width:0}
+
+/* ---------- hero ---------- */
+.hero{padding:112px 0 20px;position:relative}
+.eyebrow{font:400 12.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:flex;gap:14px;align-items:center}
+.eyebrow i{width:28px;height:1px;background:var(--acc);display:inline-block}
+h1{font:340 clamp(40px,5vw,72px)/1 var(--serif);font-variation-settings:"opsz" 144;letter-spacing:-.025em;margin:22px 0 24px;max-width:17ch;text-wrap:balance}
+h1 em{font-style:italic;color:var(--acc);font-weight:300}
+.lede{font-size:clamp(18px,1.6vw,21px);line-height:1.55;color:var(--muted);max-width:60ch;margin:0;text-wrap:pretty}
+.lede strong{color:var(--ink);font-weight:500}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:36px 0 0;border-top:1px solid var(--line)}
+.fact{padding:18px 24px 0;border-right:1px solid var(--line)}
+.fact:first-child{padding-left:0}
+.fact:last-child{border-right:0}
+.fact .v{font:400 30px/1.1 var(--serif);font-variation-settings:"opsz" 72;letter-spacing:-.01em}
+.fact .v small{font:400 14px var(--mono);color:var(--faint);margin-left:4px}
+.fact .k{font:400 12px var(--mono);color:var(--faint);margin-top:6px;letter-spacing:.02em}
+#hero-chart{height:min(34vh,330px);margin-top:36px;position:relative}
+.hero-cap{display:flex;justify-content:space-between;gap:20px;font:400 12px var(--mono);color:var(--faint);margin-top:10px}
+
+/* ---------- sections ---------- */
+section{padding:130px 0 40px;position:relative}
+.sh{display:grid;grid-template-columns:150px 1fr;gap:0 24px;margin-bottom:48px}
+.sh .idx{font:400 13px var(--mono);color:var(--acc);padding-top:14px}
+h2{font:340 clamp(34px,4.2vw,56px)/1.04 var(--serif);font-variation-settings:"opsz" 120;letter-spacing:-.02em;margin:0 0 20px;max-width:20ch;text-wrap:balance}
+.sh p{color:var(--muted);max-width:64ch;margin:0;text-wrap:pretty}
+.sh p strong{color:var(--ink);font-weight:500}
+.grid{display:grid;grid-template-columns:150px 1fr;gap:0 24px}
+.grid>.body{min-width:0}
+.aside{font:400 12.5px/1.55 var(--mono);color:var(--faint)}
+.note{font:400 13px/1.6 var(--mono);color:var(--faint);margin-top:14px;max-width:80ch}
+.note b{color:var(--muted);font-weight:500}
+hr.sep{border:0;border-top:1px solid var(--line);margin:0}
+
+/* ---------- graphiques ---------- */
+.chart{position:relative;width:100%}
+.chart svg{display:block;overflow:visible}
+.axis text{font:400 11px var(--mono);fill:var(--faint)}
+.axis line,.axis path{stroke:var(--line2)}
+.gridline line{stroke:var(--line);stroke-dasharray:2 4}
+.gridline path{display:none}
+.lbl{font:400 11.5px var(--mono);fill:var(--muted)}
+.lbl-faint{font:400 11px var(--mono);fill:var(--faint)}
+.anno{font:400 12px var(--mono);fill:var(--ink)}
+.anno,.halo{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+
+.tip{position:fixed;z-index:50;pointer-events:none;background:rgba(17,20,25,.96);border:1px solid var(--line2);border-radius:8px;
+  padding:10px 12px;font:400 12px/1.5 var(--mono);color:var(--muted);opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s;
+  box-shadow:0 12px 32px rgba(0,0,0,.45);min-width:140px}
+.tip.on{opacity:1;transform:none}
+.tip b{color:var(--ink);font-weight:500}
+.tip .t{color:var(--ink);margin-bottom:4px;font-weight:500}
+.sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:0}
+
+/* contrôles */
+.ctrl{display:flex;flex-wrap:wrap;gap:22px;align-items:center;margin:0 0 22px}
+.seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:3px}
+.seg button{all:unset;cursor:pointer;font:400 12.5px var(--mono);color:var(--faint);padding:7px 12px;border-radius:6px;transition:all .18s;display:flex;align-items:center;gap:7px}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:var(--bg3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
+.seg button:focus-visible,.btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.seg .dot{width:7px;height:7px;border-radius:50%}
+.clabel{font:400 11.5px var(--mono);color:var(--faint);margin-right:10px;text-transform:uppercase;letter-spacing:.06em}
+.btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:9px;font:500 12.5px var(--mono);color:var(--ink);
+  border:1px solid var(--line2);padding:8px 14px;border-radius:9px;transition:border-color .2s,background .2s}
+.btn:hover{border-color:var(--acc);background:var(--acc-soft)}
+.btn svg{width:10px;height:10px}
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;width:100%;height:24px;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line2)}
+input[type=range]::-moz-range-track{height:2px;background:var(--line2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--acc);margin-top:-6px;box-shadow:0 0 0 4px var(--acc-soft)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
+
+/* section rythme */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:56px;align-items:center}
+.radial-side .big{font:340 64px/1 var(--serif);font-variation-settings:"opsz" 144;color:var(--ink);letter-spacing:-.02em}
+.radial-side .big small{font:400 14px var(--mono);color:var(--faint);margin-left:6px;letter-spacing:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:10px 22px;margin:28px 0;font-size:15px}
+.kv dt{font:400 12px/1.9 var(--mono);color:var(--faint)}
+.kv dd{margin:0;color:var(--muted)}
+.kv dd b{color:var(--ink);font-weight:500}
+#radial{aspect-ratio:1;max-width:min(580px,78vh);margin-left:auto}
+.yearlabel{font:300 38px var(--serif);font-variation-settings:"opsz" 144;fill:var(--ink);letter-spacing:-.02em}
+
+/* heatmap */
+#heat{position:relative}
+#heat canvas{display:block}
+.legend-bar{display:flex;align-items:center;gap:10px;font:400 11px var(--mono);color:var(--faint);margin-top:14px}
+.legend-bar span.g{width:180px;height:8px;border-radius:2px}
+
+/* méthode */
+.method{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:center;margin-bottom:64px}
+.method ol{margin:0;padding:0;list-style:none;counter-reset:s}
+.method li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;padding:14px 0;border-top:1px solid var(--line);color:var(--muted);font-size:15.5px}
+.method li:last-child{border-bottom:1px solid var(--line)}
+.method li::before{content:"0" counter(s);font:400 12px/1.9 var(--mono);color:var(--acc)}
+.method li b{color:var(--ink);font-weight:500}
+#strip{width:100%}
+.replay-read{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);margin-top:6px}
+.replay-read>.rc{padding:14px 16px 0 0;font:400 12px/1.6 var(--mono);color:var(--faint);border-right:1px solid var(--line);padding-left:16px}
+.replay-read>.rc:first-child{padding-left:0}
+.replay-read>.rc:last-child{border-right:0}
+.replay-read .rc .p{font:400 22px/1.2 var(--serif);color:var(--ink)}
+.replay-read .e{color:var(--muted)}
+.origin-label{font:400 13px var(--mono);color:var(--muted);white-space:nowrap}
+.origin-label b{color:var(--ink);font-weight:500}
+
+/* résultats */
+.results{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:64px;align-items:start}
+.callout{font:340 clamp(26px,2.6vw,34px)/1.2 var(--serif);font-variation-settings:"opsz" 96;letter-spacing:-.01em;margin:0 0 26px;text-wrap:balance}
+.callout em{font-style:normal;color:var(--acc)}
+table{width:100%;border-collapse:collapse;font:400 13px var(--mono)}
+th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line)}
+th{font-weight:400;color:var(--faint);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+td{color:var(--muted)}
+td.best{color:var(--ink)}
+td.best::after{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--acc);margin-left:6px;vertical-align:2px}
+tr.hl td{color:var(--ink)}
+
+/* pic */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px}
+.two h3{font:400 13px var(--mono);color:var(--muted);margin:0 0 18px;text-transform:uppercase;letter-spacing:.06em}
+
+/* bilan */
+.verdict{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
+.verdict>div{padding:28px 32px 8px 0;margin-right:32px;border-right:1px solid var(--line)}
+.verdict>div:last-child{border-right:0;margin-right:0}
+.verdict h3{font:400 12px var(--mono);color:var(--acc);text-transform:uppercase;letter-spacing:.08em;margin:0 0 16px}
+.verdict p{margin:0 0 12px;color:var(--muted);font-size:15.5px;text-wrap:pretty}
+.verdict p b{color:var(--ink);font-weight:500}
+.stack{display:flex;flex-wrap:wrap;gap:8px;margin-top:46px}
+.stack span{font:400 12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:5px 12px}
+footer{padding:110px 0 70px;color:var(--faint);font:400 12.5px/1.7 var(--mono)}
+footer .wrap{display:grid;grid-template-columns:1fr auto;gap:40px;padding-top:32px;position:relative}
+footer .wrap::before{content:"";position:absolute;left:32px;right:32px;top:0;border-top:1px solid var(--line)}
+footer a.cta{font:500 13px var(--mono);color:var(--ink);text-decoration:none;border:1px solid var(--line2);padding:12px 18px;border-radius:10px;display:inline-flex;gap:10px;align-items:center;white-space:nowrap;transition:all .2s}
+footer a.cta:hover{border-color:var(--acc);background:var(--acc-soft)}
+
+/* apparition au défilement */
+.rv{opacity:0;transform:translateY(22px);transition:opacity .9s cubic-bezier(.2,.7,.2,1),transform .9s cubic-bezier(.2,.7,.2,1)}
+.rv.in{opacity:1;transform:none}
+.rv.d1{transition-delay:.08s}.rv.d2{transition-delay:.16s}.rv.d3{transition-delay:.24s}
+
+@media (max-width:900px){
+  .wrap{padding:0 20px}
+  .sh,.grid{grid-template-columns:1fr}
+  .sh .idx{padding:0 0 10px}
+  .grid>.aside{display:none}
+  .split,.method,.results,.two{grid-template-columns:1fr;gap:40px}
+  #radial{margin:0 auto}
+  .verdict{grid-template-columns:1fr}
+  .verdict>div{border-right:0;margin-right:0;border-bottom:1px solid var(--line)}
+  .top nav{display:none}
+  .seg{flex-wrap:wrap}
+  .ctrl>div{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+  .hero-cap{flex-direction:column;gap:2px}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fact{padding:16px 16px 0 0}
+  .fact:nth-child(2n){border-right:0}
+  .replay-read{grid-template-columns:repeat(2,1fr)}
+  footer .wrap{grid-template-columns:1fr}
+  footer .wrap::before{left:20px;right:20px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .rv{opacity:1;transform:none;transition:none}
+}
+@media print{
+  .top,.ctrl,.btn{display:none}
+  body{background:#fff;color:#111}
+}
+</style>
+</head>
+<body>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#">grippe<b>/</b>sentinelles</a>
+    <nav id="nav">
+      <a href="#donnees">Données</a>
+      <a href="#rythme">Rythme</a>
+      <a href="#territoire">Territoire</a>
+      <a href="#methode">Méthode</a>
+      <a href="#resultats">Résultats</a>
+      <a href="#pic">Pic &amp; rupture</a>
+      <a href="#bilan">Bilan</a>
+    </nav>
+  </div>
+  <div class="progress" id="progress"></div>
+</header>
+
+<main>
+<!-- ================= HERO ================= -->
+<div class="hero">
+  <div class="wrap">
+    <div class="eyebrow rv"><i></i>Projet data science · séries temporelles · santé publique</div>
+    <h1 class="rv d1">Prévoir la grippe, <em>une à trois semaines</em> avant qu’elle n’arrive.</h1>
+    <p class="lede rv d2">Trente-six ans de surveillance du <strong>réseau Sentinelles</strong>, cinq familles de modèles, et un backtest qui ne triche pas&nbsp;: à chaque semaine, le modèle ne connaît que le passé. La question n'est pas «&nbsp;quel modèle est le plus sophistiqué&nbsp;» mais <strong>lequel vaut vraiment le coup</strong>.</p>
+  </div>
+  <div class="wrap">
+    <div id="hero-chart" class="chart" aria-label="Incidence hebdomadaire des syndromes grippaux en France depuis 1990"></div>
+    <div class="hero-cap"><span>Incidence hebdomadaire des syndromes grippaux, France métropolitaine, pour 100 000 habitants</span><span>Source&nbsp;: réseau Sentinelles</span></div>
+    <div class="facts">
+      <div class="fact"><div class="v num" data-count="36" id="f-saisons">36</div><div class="k">saisons grippales modélisées</div></div>
+      <div class="fact"><div class="v num" data-count="521" id="f-origines">521</div><div class="k" id="f-origines-k">semaines de backtest</div></div>
+      <div class="fact"><div class="v num"><span id="f-gain">−73</span><small>%</small></div><div class="k">d'erreur vs naïf saisonnier, à 1 sem.</div></div>
+      <div class="fact"><div class="v num">±1<small>sem.</small></div><div class="k">calage du pic, saisons normales</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 01 DONNÉES ================= -->
+<section id="donnees">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">01 — Données</div>
+      <div>
+        <h2>Des médecins généralistes qui comptent, chaque semaine, depuis 1984.</h2>
+        <p>Le réseau Sentinelles (Inserm / Sorbonne Université) estime chaque semaine l'incidence des syndromes grippaux à partir des consultations de médecins volontaires. Données publiques, série nationale complète, sans trou de calendrier. On travaille en <strong>taux pour 100&nbsp;000 habitants</strong> pour comparer les années entre elles, à partir de 1990.</p>
+      </div>
+    </div>
+    <div class="grid rv">
+      <div class="aside">Faites glisser la fenêtre sur la frise du bas pour zoomer. La bande claire est l'intervalle de confiance publié par le réseau.</div>
+      <div class="body">
+        <div id="focus" class="chart"></div>
+        <div id="context" class="chart" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 02 RYTHME ================= -->
+<section id="rythme">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">02 — Rythme</div>
+      <div>
+        <h2>Le calendrier est presque parfait. L'amplitude, beaucoup moins.</h2>
+        <p>Chaque trait est une saison, enroulée sur elle-même&nbsp;: l'angle donne la semaine (d'octobre à septembre), la distance au centre donne l'incidence. Les saisons se superposent avec une régularité frappante… sauf une.</p>
+      </div>
+    </div>
+    <div class="split">
+      <div class="radial-side rv">
+        <div class="big num" id="r-week">S6<small>pic médian</small></div>
+        <dl class="kv">
+          <dt>Pic</dt><dd>médiane en <b id="r-week2">semaine ISO 6</b>, entre fin janvier et mi-février</dd>
+          <dt>Creux</dt><dd>vers la <b>semaine 32</b>, en plein été</dd>
+          <dt>Amplitude</dt><dd>de <b id="r-min">—</b> à <b id="r-max">—</b> cas pour 100&nbsp;000 au pic</dd>
+          <dt>Anomalie</dt><dd><b style="color:var(--acc)">2020-2021</b>&nbsp;: pic à 59, contre 314 la saison précédente</dd>
+        </dl>
+        <button class="btn" id="r-play"><svg viewBox="0 0 10 10"><path d="M1 0l9 5-9 5z" fill="currentColor"/></svg>Rejouer les saisons</button>
+        <p class="note">Survolez le graphique pour isoler une saison.</p>
+      </div>
+      <div id="radial" class="chart rv d1"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 03 TERRITOIRE ================= -->
+<section id="territoire">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">03 — Territoire</div>
+      <div>
+        <h2>Une épidémie nationale, vue région par région.</h2>
+        <p>Chaque ligne est une région (découpage historique utilisé par Sentinelles), chaque colonne une semaine depuis 2010. Les régions sont triées selon leur <strong>avance ou leur retard moyen</strong> sur le pic national. Le projet modélise la série nationale&nbsp;; ces 22 séries sont la piste naturelle pour la suite.</p>
+      </div>
+    </div>
+    <div class="grid rv">
+      <div class="aside" id="heat-aside">—</div>
+      <div class="body">
+        <div id="heat"></div>
+        <div class="legend-bar"><span>0</span><span class="g" id="heat-grad"></span><span>1 000+ cas / 100 000 · lissage 3 sem.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 04 MÉTHODE ================= -->
+<section id="methode">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">04 — Méthode</div>
+      <div>
+        <h2>Un backtest qui rejoue l'histoire, semaine après semaine.</h2>
+        <p>Une validation aléatoire laisserait le modèle «&nbsp;voir le futur&nbsp;». Ici, on se replace à chaque semaine depuis août 2016, on n'entraîne qu'avec le passé, on prévoit 1 à 4 semaines devant, puis on avance d'un cran. <strong>C'est la seule évaluation qui ressemble à l'usage réel.</strong></p>
+      </div>
+    </div>
+    <div class="method rv">
+      <ol>
+        <li><span><b>Origine glissante</b>&nbsp;: le modèle ne voit que les semaines déjà observées.</span></li>
+        <li><span><b>Prévision à 4 semaines</b>, comparée ensuite à ce qui s'est réellement passé.</span></li>
+        <li><span><b>Ré-estimation annuelle</b>&nbsp;; entre deux, simple mise à jour de l'état du modèle.</span></li>
+        <li><span><b>MASE</b>&nbsp;: erreur rapportée à celle du naïf saisonnier («&nbsp;comme l'an dernier&nbsp;»). Sous 1, on fait mieux.</span></li>
+      </ol>
+      <div><svg id="strip"></svg></div>
+    </div>
+
+    <div class="rv">
+      <div class="ctrl">
+        <div><span class="clabel">Modèle</span><span class="seg" id="m-seg"></span></div>
+        <div><span class="clabel">Horizon</span><span class="seg" id="h-seg"></span></div>
+      </div>
+      <div id="replay" class="chart"></div>
+      <div class="ctrl" style="margin:14px 0 0;gap:16px;flex-wrap:nowrap">
+        <button class="btn" id="rp-play" aria-label="Lecture"><svg viewBox="0 0 10 10" id="rp-icon"><path d="M1 0l9 5-9 5z" fill="currentColor"/></svg><span id="rp-txt">Lecture</span></button>
+        <input type="range" id="rp-range" min="1" max="400" value="80" aria-label="Semaine d'origine">
+        <div class="origin-label" id="rp-origin"></div>
+      </div>
+      <div class="replay-read" id="rp-read"></div>
+      <p class="note">Trait plein&nbsp;: incidence réelle. Trait coloré&nbsp;: prévisions faites <b>h semaines plus tôt</b> pour chaque semaine, tracées seulement jusqu'à ce que le modèle pouvait savoir à l'origine. L'éventail montre la prévision faite à l'origine pour les 4 semaines suivantes.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 05 RÉSULTATS ================= -->
+<section id="resultats">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">05 — Résultats</div>
+      <div>
+        <h2>Le plus simple gagne. De peu, mais il gagne.</h2>
+        <p>Cinq approches comparées sur exactement les mêmes semaines. Plus l'horizon s'allonge, plus tous les modèles convergent vers le naïf saisonnier&nbsp;: au-delà de trois semaines, la saison précédente est presque une aussi bonne prévision.</p>
+      </div>
+    </div>
+    <div class="results">
+      <div class="rv"><div id="mase" class="chart"></div></div>
+      <div class="rv d1">
+        <p class="callout" id="callout">—</p>
+        <table id="mase-table"></table>
+        <p class="note"><b>LSTM</b> (Keras 3, fenêtre d'un an), évalué à part sur une grille plus grossière&nbsp;: MAE ~19 contre ~11 pour SARIMA à 1 semaine, pour un coût d'entraînement très supérieur. <b>Holt-Winters</b>, instable sur cette série, a été écarté.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 06 PIC & RUPTURE ================= -->
+<section id="pic">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">06 — Pic &amp; rupture</div>
+      <div>
+        <h2>Ce qui compte pour un hôpital&nbsp;: quand et à quelle hauteur.</h2>
+        <p>Une bonne moyenne d'erreur ne suffit pas&nbsp;: ce qui sert à planifier les lits, c'est le pic. Et il faut savoir dire ce qu'un modèle ne peut <strong>pas</strong> prévoir.</p>
+      </div>
+    </div>
+    <div class="two">
+      <div class="rv">
+        <h3>Erreur sur le pic, saison par saison · SARIMA, +1 sem.</h3>
+        <div id="peaks" class="chart"></div>
+      </div>
+      <div class="rv d1">
+        <h3>Septembre 2020&nbsp;: la prévision d'une saison qui n'a pas eu lieu</h3>
+        <div id="covid" class="chart"></div>
+        <p class="note">En septembre 2020, tout modèle raisonnable prévoyait une saison normale. Rien dans l'historique ne pouvait annoncer l'effet des gestes barrières et des confinements. <b>Angle mort assumé</b>&nbsp;: un système opérationnel garde l'humain dans la boucle.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 07 BILAN ================= -->
+<section id="bilan">
+  <div class="wrap">
+    <div class="sh rv">
+      <div class="idx">07 — Bilan</div>
+      <div><h2>Ce que je recommanderais, et ce que je ferais ensuite.</h2></div>
+    </div>
+    <div class="verdict rv">
+      <div>
+        <h3>Recommandation</h3>
+        <p><b>Fourier + ARIMA</b>, ré-estimé une fois par an, prévision à 1-2 semaines. Aussi bon que SARIMA pour une fraction du temps de calcul.</p>
+        <p>Horizon utile&nbsp;: <b>1 à 3 semaines</b>.</p>
+      </div>
+      <div>
+        <h3>Limites</h3>
+        <p>Les <b>ruptures de régime</b> (pandémie, changement de comportement) sont imprévisibles à partir de la seule série.</p>
+        <p>Le gradient boosting et le LSTM n'apportent rien sur <b>une série nationale univariée</b>&nbsp;: trop peu d'information à exploiter.</p>
+      </div>
+      <div>
+        <h3>Prolongements</h3>
+        <p>Modèle <b>hiérarchique par région</b> (22 séries en parallèle), variables exogènes (météo, vacances scolaires, IRA).</p>
+        <p>Intervalles de prévision <b>calibrés par backtest</b>.</p>
+      </div>
+    </div>
+    <div class="stack rv">
+      <span>Python 3.14</span><span>pandas</span><span>statsmodels · SARIMAX</span><span>scikit-learn</span><span>Keras 3 / PyTorch</span><span>STL · ACF/PACF · ADF</span><span>pytest + CI</span><span>D3.js</span>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      Maxime Vigier · Data scientist<br>
+      Données&nbsp;: réseau Sentinelles (IRD / Inserm / Sorbonne Université), sentiweb.fr.<br>
+      Méthodologie&nbsp;: Hyndman &amp; Athanasopoulos, <i>Forecasting: Principles and Practice</i>.<br>
+      Tous les chiffres de cette page sont recalculés depuis le dépôt par <span style="color:var(--muted)">site/build_data.py</span>.
+    </div>
+    <div><a class="cta" href="https://github.com/MaximeVigier/grippe-france-prevision">Code et notebooks sur GitHub <span aria-hidden="true">→</span></a></div>
+  </div>
+</footer>
+
+<div class="tip" id="tip"></div>
+
+<script src="vendor/d3.min.js"></script>
+<script src="data.js"></script>
+<script>
+(() => {
+"use strict";
+const D = window.DATA;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {ink:css('--ink'),muted:css('--muted'),faint:css('--faint'),line:css('--line'),line2:css('--line2'),acc:css('--acc'),amber:css('--amber'),sky:css('--sky'),bg:css('--bg'),bg2:css('--bg2')};
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- locale française ----------
+const L = d3.formatLocale({decimal:",",thousands:"\u202f",grouping:[3],currency:["","\u00a0€"]});
+const f0 = L.format(",.0f"), f1 = L.format(",.1f"), f2 = L.format(".2f"), f3 = L.format(".3f");
+const TL = d3.timeFormatLocale({dateTime:"%A %e %B %Y",date:"%d/%m/%Y",time:"%H:%M",periods:["",""],
+  days:["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"],shortDays:["dim.","lun.","mar.","mer.","jeu.","ven.","sam."],
+  months:["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"],
+  shortMonths:["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."]});
+const fDate = TL.format("%e %b %Y"), fMonth = TL.format("%b %Y"), fYear = TL.format("%Y");
+const parse = d3.timeParse("%Y-%m-%d");
+const isoWeek = d => { const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())); const n=t.getUTCDay()||7; t.setUTCDate(t.getUTCDate()+4-n); const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1)); return Math.ceil(((t-y0)/864e5+1)/7); };
+
+// ---------- données ----------
+const S = D.serie.d.map((d,i)=>({d:parse(d),y:D.serie.y[i],lo:D.serie.lo[i],hi:D.serie.hi[i]})).filter(p=>p.y!=null);
+const BT = D.backtest;
+const BD = BT.dates.map(parse);
+const MOD = [
+  {k:"fourier",n:"Fourier + ARIMA",c:C.acc},
+  {k:"sarima",n:"SARIMA",c:C.amber},
+  {k:"gb",n:"Gradient boosting",c:C.sky},
+  {k:"naif",n:"Naïf saisonnier",c:C.faint},
+];
+
+// ---------- infobulle ----------
+const tip = document.getElementById('tip');
+function showTip(html, ev){ tip.innerHTML = html; tip.classList.add('on'); moveTip(ev); }
+function moveTip(ev){ const w=tip.offsetWidth,h=tip.offsetHeight; let x=ev.clientX+16,y=ev.clientY+16;
+  if(x+w>innerWidth-8) x=ev.clientX-w-16; if(y+h>innerHeight-8) y=ev.clientY-h-16; tip.style.left=x+'px'; tip.style.top=y+'px'; }
+function hideTip(){ tip.classList.remove('on'); }
+
+// ---------- utilitaires ----------
+function drawIn(path, ms=1600, delay=0){
+  if(REDUCED) return;
+  const n = path.node(); if(!n) return; const len = n.getTotalLength();
+  path.attr('stroke-dasharray', `${len} ${len}`).attr('stroke-dashoffset', len)
+      .transition().delay(delay).duration(ms).ease(d3.easeCubicInOut).attr('stroke-dashoffset',0)
+      .on('end',()=>path.attr('stroke-dasharray',null));
+}
+function countUp(el, to, fmt, ms=1400){
+  if(REDUCED){ el.textContent = fmt(to); return; }
+  const t0=performance.now(); const from = 0;
+  const step = t => { const k=Math.min(1,(t-t0)/ms), e=d3.easeCubicOut(k); el.textContent = fmt(from+(to-from)*e); if(k<1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+const charts = []; // {el, draw, seen}
+function register(id, draw){ const el=document.getElementById(id); charts.push({el,draw,seen:false}); }
+
+// ======================================================================
+// HERO
+// ======================================================================
+function heroChart(el, first){
+  const W = el.clientWidth, H = el.clientHeight, m = {t:24,r:0,b:24,l:0};
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',H);
+  const x = d3.scaleTime().domain(d3.extent(S,d=>d.d)).range([m.l,W-m.r]);
+  const y = d3.scaleLinear().domain([0,d3.max(S,d=>d.y)]).nice().range([H-m.b,m.t]);
+  const g = svg.append('defs').append('linearGradient').attr('id','hg').attr('x1',0).attr('x2',0).attr('y1',0).attr('y2',1);
+  g.append('stop').attr('offset','0%').attr('stop-color',C.acc).attr('stop-opacity',.35);
+  g.append('stop').attr('offset','100%').attr('stop-color',C.acc).attr('stop-opacity',0);
+  svg.append('g').attr('class','gridline').attr('transform',`translate(0,0)`)
+     .call(d3.axisLeft(y).ticks(3).tickSize(-W).tickFormat('')).call(s=>s.selectAll('line').attr('stroke-opacity',.6));
+  svg.append('g').selectAll('text').data(y.ticks(3).filter(v=>v>0)).join('text').attr('class','lbl-faint')
+     .attr('x',W).attr('y',d=>y(d)-6).attr('text-anchor','end').text(d=>f0(d));
+  const area = svg.append('path').datum(S).attr('fill','url(#hg)').attr('d',d3.area().x(d=>x(d.d)).y0(y(0)).y1(d=>y(d.y)).curve(d3.curveMonotoneX));
+  const line = svg.append('path').datum(S).attr('fill','none').attr('stroke',C.acc).attr('stroke-width',1.3)
+     .attr('d',d3.line().x(d=>x(d.d)).y(d=>y(d.y)).curve(d3.curveMonotoneX));
+  svg.append('g').attr('class','axis').attr('transform',`translate(0,${H-m.b})`)
+     .call(d3.axisBottom(x).ticks(d3.timeYear.every(W<700?10:5)).tickSize(0).tickPadding(10)).call(s=>s.select('.domain').attr('stroke',C.line2));
+  // annotation 2020-2021
+  const a = parse('2021-01-18'), ay = y(70);
+  const an = svg.append('g').attr('opacity',0);
+  an.append('line').attr('x1',x(a)).attr('x2',x(a)).attr('y1',ay).attr('y2',y(1180)).attr('stroke',C.ink).attr('stroke-dasharray','2 3').attr('stroke-opacity',.6);
+  an.append('circle').attr('cx',x(a)).attr('cy',y(25)).attr('r',3.5).attr('fill',C.bg).attr('stroke',C.ink);
+  const side = W<700?'end':'start', dx = W<700?-8:8;
+  an.append('text').attr('class','anno').attr('x',x(a)+dx).attr('y',y(1180)+4).attr('text-anchor',side).text('Hiver 2020-21');
+  an.append('text').attr('class','lbl-faint halo').attr('text-anchor',side).attr('x',x(a)+dx).attr('y',y(1180)+20).text('la grippe ne vient pas');
+  // pic max
+  const pk = S.reduce((a,b)=>b.y>a.y?b:a);
+  an.append('text').attr('class','lbl-faint halo').attr('x',x(pk.d)+8).attr('y',y(pk.y)+4).text(W<700?`record ${f0(pk.y)}`:`pic record · ${fMonth(pk.d)} · ${f0(pk.y)}`);
+  // interaction
+  const hov = svg.append('g').style('display','none');
+  hov.append('line').attr('y1',m.t).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-opacity',.25);
+  hov.append('circle').attr('r',4).attr('fill',C.acc).attr('stroke',C.bg).attr('stroke-width',2);
+  const bis = d3.bisector(d=>d.d).center;
+  svg.append('rect').attr('width',W).attr('height',H).attr('fill','transparent')
+    .on('pointermove',ev=>{ const [mx]=d3.pointer(ev); const p=S[bis(S,x.invert(mx))];
+      hov.style('display',null); hov.select('line').attr('x1',x(p.d)).attr('x2',x(p.d)); hov.select('circle').attr('cx',x(p.d)).attr('cy',y(p.y));
+      showTip(`<div class="t">Semaine du ${fDate(p.d)}</div><b>${f0(p.y)}</b> cas / 100 000`,ev); })
+    .on('pointerleave',()=>{hov.style('display','none');hideTip();});
+  if(first){ drawIn(line,2600); area.attr('opacity',0).transition().delay(900).duration(1600).attr('opacity',1); an.transition().delay(2200).duration(700).attr('opacity',1); }
+  else an.attr('opacity',1);
+}
+
+// ======================================================================
+// 01 FOCUS + CONTEXTE
+// ======================================================================
+let focusDomain = [parse('2016-08-01'), parse('2020-08-01')];
+function focusChart(el){
+  const ctxEl = document.getElementById('context');
+  const W = el.clientWidth, H = 340, m={t:16,r:12,b:28,l:44};
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',H);
+  const x = d3.scaleTime().range([m.l,W-m.r]);
+  const y = d3.scaleLinear().range([H-m.b,m.t]);
+  const clip = svg.append('clipPath').attr('id','fclip').append('rect').attr('x',m.l).attr('y',0).attr('width',W-m.l-m.r).attr('height',H);
+  const gy = svg.append('g').attr('class','gridline').attr('transform',`translate(${m.l},0)`);
+  const gx = svg.append('g').attr('class','axis').attr('transform',`translate(0,${H-m.b})`);
+  const body = svg.append('g').attr('clip-path','url(#fclip)');
+  const band = body.append('path').attr('fill',C.ink).attr('fill-opacity',.09);
+  const line = body.append('path').attr('fill','none').attr('stroke',C.ink).attr('stroke-width',1.6);
+  const hov = svg.append('g').style('display','none');
+  hov.append('line').attr('y1',m.t).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-opacity',.25);
+  hov.append('circle').attr('r',4).attr('fill',C.acc).attr('stroke',C.bg).attr('stroke-width',2);
+  const bis = d3.bisector(d=>d.d).center;
+  function update(dur=0){
+    x.domain(focusDomain);
+    const vis = S.filter(d=>d.d>=focusDomain[0]&&d.d<=focusDomain[1]);
+    y.domain([0, d3.max(vis,d=>d.hi??d.y)*1.05||10]).nice();
+    const t = svg.transition().duration(dur).ease(d3.easeCubicOut);
+    gy.transition(t).call(d3.axisLeft(y).ticks(5).tickSize(-(W-m.l-m.r)).tickFormat(f0))
+      .call(s=>s.selectAll('text').attr('class','lbl-faint').attr('x',-8)).call(s=>s.select('.domain').remove());
+    gx.transition(t).call(d3.axisBottom(x).ticks(W<700?4:8).tickSize(0).tickPadding(10).tickFormat(d=>d.getMonth()===0?fYear(d):TL.format('%b')(d)))
+      .call(s=>s.select('.domain').attr('stroke',C.line2));
+    band.datum(S.filter(d=>d.lo!=null)).transition(t).attr('d',d3.area().x(d=>x(d.d)).y0(d=>y(d.lo)).y1(d=>y(d.hi)).curve(d3.curveMonotoneX));
+    line.datum(S).transition(t).attr('d',d3.line().x(d=>x(d.d)).y(d=>y(d.y)).curve(d3.curveMonotoneX));
+  }
+  svg.append('rect').attr('x',m.l).attr('width',W-m.l-m.r).attr('height',H).attr('fill','transparent')
+    .on('pointermove',ev=>{ const [mx]=d3.pointer(ev); const p=S[bis(S,x.invert(mx))];
+      hov.style('display',null); hov.select('line').attr('x1',x(p.d)).attr('x2',x(p.d)); hov.select('circle').attr('cx',x(p.d)).attr('cy',y(p.y));
+      showTip(`<div class="t">Semaine ${isoWeek(p.d)} · ${fDate(p.d)}</div><b>${f0(p.y)}</b> cas / 100 000<br>IC 95 % : ${p.lo!=null?f0(p.lo)+' – '+f0(p.hi):'—'}`,ev); })
+    .on('pointerleave',()=>{hov.style('display','none');hideTip();});
+  update(0);
+
+  // contexte
+  const CH = 64;
+  const cs = d3.select(ctxEl).html('').append('svg').attr('width',W).attr('height',CH+22);
+  const cx = d3.scaleTime().domain(d3.extent(S,d=>d.d)).range([m.l,W-m.r]);
+  const cy = d3.scaleLinear().domain([0,d3.max(S,d=>d.y)]).range([CH,4]);
+  cs.append('path').datum(S).attr('fill',C.ink).attr('fill-opacity',.12).attr('d',d3.area().x(d=>cx(d.d)).y0(CH).y1(d=>cy(d.y)));
+  cs.append('path').datum(S).attr('fill','none').attr('stroke',C.faint).attr('stroke-width',1).attr('d',d3.line().x(d=>cx(d.d)).y(d=>cy(d.y)));
+  cs.append('g').attr('class','axis').attr('transform',`translate(0,${CH})`).call(d3.axisBottom(cx).ticks(d3.timeYear.every(W<700?10:5)).tickSize(0).tickPadding(8)).call(s=>s.select('.domain').attr('stroke',C.line2));
+  const brush = d3.brushX().extent([[m.l,0],[W-m.r,CH]])
+    .on('brush end',ev=>{ if(!ev.selection||!ev.sourceEvent) return; focusDomain = ev.selection.map(cx.invert); update(0); });
+  const bg = cs.append('g').call(brush).call(brush.move, focusDomain.map(cx));
+  bg.select('.selection').attr('fill',C.acc).attr('fill-opacity',.12).attr('stroke',C.acc).attr('stroke-opacity',.8).attr('rx',3);
+  bg.selectAll('.handle').attr('fill',C.acc).attr('fill-opacity',.0);
+}
+
+// ======================================================================
+// 02 RADIAL
+// ======================================================================
+const SEASONS = Object.entries(D.saisons).map(([k,v])=>({k,v,start:+k.slice(0,4)})).filter(s=>s.start>=1990);
+let radialAPI = null;
+function radialChart(el, first){
+  const W = el.clientWidth, R = W/2, inner = R*0.24;
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',W);
+  const g = svg.append('g').attr('transform',`translate(${R},${R})`);
+  const maxV = d3.max(SEASONS, s=>d3.max(s.v));
+  const r = d3.scaleRadial().domain([0,maxV]).range([inner,R-28]);
+  const ang = i => i/52*2*Math.PI;
+  // grille
+  (W<500?[250,500,1000,1500]:[100,250,500,1000,1500]).filter(v=>v<maxV).forEach(v=>{
+    g.append('circle').attr('r',r(v)).attr('fill','none').attr('stroke',C.line).attr('stroke-dasharray','2 4');
+    g.append('text').attr('class','lbl-faint').attr('x',4).attr('y',-r(v)-4).text(f0(v));
+  });
+  const months=['oct.','nov.','déc.','janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.'];
+  months.forEach((mo,i)=>{ const a=i/12*2*Math.PI; const rr=R-10;
+    g.append('line').attr('x1',Math.sin(a)*inner).attr('y1',-Math.cos(a)*inner).attr('x2',Math.sin(a)*(R-24)).attr('y2',-Math.cos(a)*(R-24)).attr('stroke',C.line).attr('stroke-opacity',.7);
+    g.append('text').attr('class','lbl-faint').attr('x',Math.sin(a+Math.PI/12)*rr).attr('y',-Math.cos(a+Math.PI/12)*rr+4).attr('text-anchor','middle').text(mo); });
+  const col = d3.scaleLinear().domain([1990,2025]).range(['#3a3f49','#d9d3ca']).interpolate(d3.interpolateRgb);
+  const lr = d3.lineRadial().angle((d,i)=>ang(i)).radius(d=>r(d??0)).curve(d3.curveCatmullRom.alpha(.5));
+  const paths = g.append('g').selectAll('path').data(SEASONS).join('path')
+    .attr('fill','none').attr('stroke',s=>s.k==='2020-2021'?C.acc:col(s.start)).attr('stroke-width',s=>s.k==='2020-2021'?2.2:1.1)
+    .attr('stroke-opacity',s=>s.k==='2020-2021'?1:.7).attr('d',s=>lr(s.v));
+  paths.filter(s=>s.k==='2020-2021').raise();
+  g.append('circle').attr('r',inner-2).attr('fill',C.bg);
+  const label = g.append('text').attr('class','yearlabel').attr('text-anchor','middle').attr('y',10).text('');
+  const sub = g.append('text').attr('class','lbl-faint').attr('text-anchor','middle').attr('y',30).text('');
+  function focus(s){
+    paths.attr('stroke-opacity',d=>!s?(d.k==='2020-2021'?1:.7):(d===s?1:.08)).attr('stroke-width',d=>d===s?2.6:(d.k==='2020-2021'?2.2:1.1));
+    if(s){ const p=D.pics.find(p=>p.saison===s.k); label.text(s.k.slice(2,4)+'–'+s.k.slice(7,9)); sub.text(p?`pic ${f0(p.pic)} / 100 000`:''); paths.filter(d=>d===s).raise(); }
+    else { label.text(''); sub.text(''); }
+  }
+  svg.on('pointermove',ev=>{
+    const [px,py]=d3.pointer(ev,g.node()); const dist=Math.hypot(px,py); if(dist<inner*0.6||dist>R){focus(null);return;}
+    let a=Math.atan2(px,-py); if(a<0)a+=2*Math.PI; const i=Math.round(a/(2*Math.PI)*52)%52; const v=r.invert(dist);
+    let best=null,bd=1e9; SEASONS.forEach(s=>{const val=s.v[i]; if(val==null)return; const dd=Math.abs(r(val)-dist); if(dd<bd){bd=dd;best=s;}});
+    focus(bd<18?best:null);
+  }).on('pointerleave',()=>focus(null));
+  let timer=null;
+  function play(){
+    if(timer) timer.stop();
+    if(REDUCED){ focus(null); return; }
+    paths.attr('stroke-opacity',0);
+    let i=0;
+    timer = d3.interval(()=>{
+      if(i>=SEASONS.length){ timer.stop(); timer=null; setTimeout(()=>focus(null),700); return; }
+      const s=SEASONS[i]; const p=paths.filter(d=>d===s).attr('stroke-opacity',s.k==='2020-2021'?1:.85);
+      drawIn(p, 520); label.text(s.k.slice(0,4)); sub.text(s.k==='2020-2021'?'COVID : pas d’épidémie':'');
+      i++;
+    }, 150);
+  }
+  radialAPI = {play};
+  if(first) play();
+}
+(function radialStats(){
+  const ps = D.pics.filter(p=>+p.saison.slice(0,4)>=1990 && p.saison!=='2020-2021');
+  document.getElementById('r-min').textContent = f0(d3.min(ps,p=>p.pic));
+  document.getElementById('r-max').textContent = f0(d3.max(ps,p=>p.pic));
+  const wk = d3.median(D.pics.filter(p=>+p.saison.slice(0,4)>=1990 && p.saison!=='2020-2021'), p=>p.sem); // semaines depuis S40
+  const iso = Math.round(((39+wk)%52)+1);
+  document.getElementById('r-week').innerHTML = `S${iso}<small>pic médian (sem. ISO)</small>`;
+  document.getElementById('r-week2').textContent = `semaine ISO ${iso}`;
+})();
+document.getElementById('r-play').addEventListener('click',()=>radialAPI&&radialAPI.play());
+
+// ======================================================================
+// 03 HEATMAP RÉGIONS
+// ======================================================================
+const NOMS = {'ILE-DE-FRANCE':'Île-de-France','CHAMPAGNE-ARDENNE':'Champagne-Ardenne','PICARDIE':'Picardie','HAUTE-NORMANDIE':'Haute-Normandie','CENTRE':'Centre','BASSE-NORMANDIE':'Basse-Normandie','BOURGOGNE':'Bourgogne','NORD-PAS-DE-CALAIS':'Nord-Pas-de-Calais','LORRAINE':'Lorraine','ALSACE':'Alsace','FRANCHE-COMTE':'Franche-Comté','PAYS-DE-LA-LOIRE':'Pays de la Loire','BRETAGNE':'Bretagne','POITOU-CHARENTES':'Poitou-Charentes','AQUITAINE':'Aquitaine','MIDI-PYRENEES':'Midi-Pyrénées','LIMOUSIN':'Limousin','RHONE-ALPES':'Rhône-Alpes','AUVERGNE':'Auvergne','LANGUEDOC-ROUSSILLON':'Languedoc-Roussillon','PROVENCE-ALPES-COTE-D-AZUR':'Provence-Alpes-Côte d’Azur','CORSE':'Corse'};
+const RG = (()=>{
+  const dates = D.regions.dates.map(parse);
+  const natMap = new Map(S.map(p=>[+p.d,p.y]));
+  const smooth = v => v.map((_,i)=>{ const w=[v[i-1],v[i],v[i+1]].filter(x=>x!=null); return w.length?d3.mean(w):null; });
+  const rows = Object.entries(D.regions.valeurs).map(([code,vals])=>({code,name:NOMS[D.regions.noms[code]]||D.regions.noms[code],raw:vals,vals:smooth(vals)}));
+  // avance/retard moyen du pic régional sur le pic national, saisons 2010 → 2025 hors 2020
+  rows.forEach(row=>{
+    const off=[];
+    for(let Y=2010;Y<=2025;Y++){ if(Y===2020) continue;
+      const a=new Date(Y,9,1), b=new Date(Y+1,4,31);
+      let bi=-1,bv=-1,ni=-1,nv=-1;
+      dates.forEach((d,i)=>{ if(d<a||d>b) return; const v=row.vals[i]; if(v!=null&&v>bv){bv=v;bi=i;} const n=natMap.get(+d); if(n!=null&&n>nv){nv=n;ni=i;} });
+      if(bi>=0&&ni>=0&&bv>50) off.push(bi-ni);
+    }
+    row.off = d3.mean(off); row.nOff = off.length;
+  });
+  rows.sort((a,b)=>a.off-b.off);
+  return {dates,rows};
+})();
+function heatChart(el){
+  const W = el.clientWidth, lw = W<700?120:190, rh = W<700?13:16, top=22;
+  const cw = (W-lw-56)/RG.dates.length, H = top+RG.rows.length*rh+4;
+  el.innerHTML='';
+  const dpr = devicePixelRatio||1;
+  const cv = document.createElement('canvas'); cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px'; el.appendChild(cv);
+  const ctx = cv.getContext('2d'); ctx.scale(dpr,dpr);
+  const color = d3.scaleSequentialPow(d3.interpolateRgbBasis(['#111318','#2a1c1a','#7a3324','#ff6b47','#ffd7a8'])).exponent(.8).domain([20,1000]).clamp(true);
+  document.getElementById('heat-grad').style.background = `linear-gradient(90deg,${d3.range(0,1.01,.1).map(t=>color(20+t*980)).join(',')})`;
+  ctx.font = `400 ${W<700?10.5:11.5}px "Geist Mono", monospace`; ctx.textBaseline='middle';
+  RG.rows.forEach((row,ri)=>{
+    const y0 = top+ri*rh;
+    ctx.fillStyle = C.muted; ctx.textAlign='right'; ctx.fillText(row.name.length>24&&W<700?row.name.slice(0,15)+'…':row.name, lw-12, y0+rh/2);
+    row.vals.forEach((v,ci)=>{ ctx.fillStyle = v==null?'#0e1013':color(v); ctx.fillRect(lw+ci*cw, y0+.5, Math.ceil(cw+.6), rh-1); });
+    ctx.fillStyle = C.faint; ctx.textAlign='left';
+    ctx.fillText((row.off>=0?'+':'−')+f1(Math.abs(row.off)), lw+RG.dates.length*cw+10, y0+rh/2);
+  });
+  ctx.fillStyle = C.faint; ctx.textAlign='center';
+  RG.dates.forEach((d,i)=>{ if(d.getMonth()===0 && d.getDate()<=7 && d.getFullYear()%2===0) ctx.fillText(d.getFullYear(), lw+i*cw, 9); });
+  ctx.textAlign='left'; ctx.fillText('sem.', lw+RG.dates.length*cw+10, 9);
+  // survol
+  cv.addEventListener('pointermove',ev=>{
+    const b=cv.getBoundingClientRect(); const mx=ev.clientX-b.left, my=ev.clientY-b.top;
+    const ci=Math.floor((mx-lw)/cw), ri=Math.floor((my-top)/rh);
+    if(ci<0||ci>=RG.dates.length||ri<0||ri>=RG.rows.length){hideTip();return;}
+    const row=RG.rows[ri], v=row.raw[ci];
+    showTip(`<div class="t">${row.name}</div>Semaine ${isoWeek(RG.dates[ci])} · ${fDate(RG.dates[ci])}<br><b>${v==null?'—':f0(v)}</b> cas / 100 000<br><span style="color:${C.faint}">pic régional : ${(row.off>=0?'+':'−')+f1(Math.abs(row.off))} sem. vs national (moy.)</span>`,ev);
+  });
+  cv.addEventListener('pointerleave',hideTip);
+  const first=RG.rows[0], last=RG.rows[RG.rows.length-1];
+  document.getElementById('heat-aside').innerHTML = `Pic régional comparé au pic national, en semaines (moyenne 2010-2025, hors 2020-21).<br><br><b style="color:var(--ink)">${first.name}</b> culmine en moyenne ${f1(Math.abs(first.off))} sem. ${first.off<0?'avant':'après'}&nbsp;; <b style="color:var(--ink)">${last.name}</b> ${f1(Math.abs(last.off))} sem. ${last.off<0?'avant':'après'}.`;
+}
+
+// ======================================================================
+// 04 MÉTHODE : bande animée + replay du backtest
+// ======================================================================
+function stripChart(){
+  const svg = d3.select('#strip'); const el=svg.node(); const W = el.parentNode.clientWidth, n = W<500?12:16, gap=5;
+  const cw = (W-gap*(n-1))/n, H = cw+70;
+  svg.attr('width',W).attr('height',H).html('');
+  const cells = svg.selectAll('rect').data(d3.range(n)).join('rect').attr('x',i=>i*(cw+gap)).attr('y',28).attr('width',cw).attr('height',cw).attr('rx',3);
+  const lab = svg.append('text').attr('class','lbl').attr('y',16);
+  const lab2 = svg.append('text').attr('class','lbl').attr('y',28+cw+24).attr('fill',C.acc);
+  const tick = svg.append('line').attr('y1',22).attr('y2',28+cw+6).attr('stroke',C.ink);
+  let k = 5;
+  function render(){
+    cells.attr('fill',i=>i<=k?'rgba(236,231,223,.18)':(i<=k+4?C.acc:'transparent'))
+         .attr('fill-opacity',i=>i>k&&i<=k+4?(1-(i-k-1)*.2):1)
+         .attr('stroke',i=>i>k+4?C.line2:'none');
+    const xo = (k+1)*(cw+gap)-gap/2;
+    tick.attr('x1',xo).attr('x2',xo);
+    lab.attr('x',Math.max(0,xo-6)).attr('text-anchor','end').text('passé connu');
+    lab2.attr('x',xo+6).text('prévu +1…+4');
+  }
+  render();
+  if(!REDUCED){ if(stripChart.t) stripChart.t.stop(); stripChart.t = d3.interval(()=>{ k = k>=n-6?4:k+1; render(); }, 800); }
+}
+
+const RP = {m:'fourier', h:1, k:80, playing:false, timer:null};
+function buildControls(){
+  const ms = d3.select('#m-seg'); ms.selectAll('button').data(MOD).join('button').attr('type','button')
+    .html(d=>`<span class="dot" style="background:${d.c}"></span>${d.n}`).classed('on',d=>d.k===RP.m)
+    .on('click',(e,d)=>{RP.m=d.k; ms.selectAll('button').classed('on',x=>x.k===RP.m); replayUpdate();});
+  const hs = d3.select('#h-seg'); hs.selectAll('button').data([1,2,3,4]).join('button').attr('type','button')
+    .text(d=>`+${d} sem.`).classed('on',d=>d===RP.h)
+    .on('click',(e,d)=>{RP.h=d; hs.selectAll('button').classed('on',x=>x===RP.h); replayUpdate();});
+  const rg = document.getElementById('rp-range'); rg.max = BD.length-4; rg.value = RP.k;
+  rg.addEventListener('input',()=>{RP.k=+rg.value; stopPlay(); replayUpdate();});
+  document.getElementById('rp-play').addEventListener('click',()=>RP.playing?stopPlay():startPlay());
+}
+function startPlay(){
+  RP.playing=true; document.getElementById('rp-txt').textContent='Pause';
+  document.getElementById('rp-icon').innerHTML='<path d="M1 0h3v10H1zM6 0h3v10H6z" fill="currentColor"/>';
+  if(RP.k>=BD.length-5) RP.k=1;
+  RP.timer = d3.interval(()=>{ RP.k++; if(RP.k>=BD.length-4){stopPlay();} document.getElementById('rp-range').value=RP.k; replayUpdate(); }, 70);
+}
+function stopPlay(){
+  RP.playing=false; if(RP.timer) RP.timer.stop(); RP.timer=null; document.getElementById('rp-txt').textContent='Lecture';
+  document.getElementById('rp-icon').innerHTML='<path d="M1 0l9 5-9 5z" fill="currentColor"/>';
+}
+let replayUpdate = ()=>{};
+function replayChart(el){
+  const W = el.clientWidth, H = 380, m={t:18,r:16,b:30,l:44};
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',H);
+  const x = d3.scaleTime().range([m.l,W-m.r]), y = d3.scaleLinear().range([H-m.b,m.t]);
+  svg.append('clipPath').attr('id','rclip').append('rect').attr('x',m.l).attr('y',0).attr('width',W-m.l-m.r).attr('height',H);
+  const gy = svg.append('g').attr('class','gridline').attr('transform',`translate(${m.l},0)`);
+  const gx = svg.append('g').attr('class','axis').attr('transform',`translate(0,${H-m.b})`);
+  const b = svg.append('g').attr('clip-path','url(#rclip)');
+  const fut = b.append('rect').attr('y',m.t).attr('height',H-m.t-m.b).attr('fill',C.ink).attr('fill-opacity',.025);
+  const futL = svg.append('text').attr('class','lbl-faint').attr('y',m.t+12);
+  const realPast = b.append('path').attr('fill','none').attr('stroke',C.ink).attr('stroke-width',1.6);
+  const realFut = b.append('path').attr('fill','none').attr('stroke',C.ink).attr('stroke-width',1.2).attr('stroke-opacity',.22).attr('stroke-dasharray','3 3');
+  const prevL = b.append('path').attr('fill','none').attr('stroke-width',1.8);
+  const fan = b.append('path').attr('fill','none').attr('stroke-width',1.6).attr('stroke-dasharray','4 3');
+  const fanDots = b.append('g');
+  const orig = svg.append('line').attr('y1',m.t).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-opacity',.5);
+  const origDot = b.append('circle').attr('r',4.5).attr('fill',C.ink).attr('stroke',C.bg).attr('stroke-width',2);
+  const yMax = d3.max(BT.reel)*1.05;
+  const read = d3.select('#rp-read');
+  replayUpdate = function(){
+    const k = RP.k, mod = MOD.find(d=>d.k===RP.m), P = BT.prev[RP.m];
+    const lo = Math.max(0,k-80), hi = Math.min(BD.length-1,k+30);
+    x.domain([BD[lo],BD[hi]]);
+    const vis = BT.reel.slice(lo,hi+1);
+    const pv = P[RP.h].slice(lo,hi+1).filter(v=>v!=null);
+    y.domain([0, Math.max(d3.max(vis),d3.max(pv)||0)*1.1||50]).nice();
+    gy.call(d3.axisLeft(y).ticks(5).tickSize(-(W-m.l-m.r)).tickFormat(f0)).call(s=>s.selectAll('text').attr('class','lbl-faint').attr('x',-8)).call(s=>s.select('.domain').remove());
+    gx.call(d3.axisBottom(x).ticks(W<700?4:8).tickSize(0).tickPadding(10).tickFormat(d=>d.getMonth()===0?fYear(d):TL.format('%b')(d))).call(s=>s.select('.domain').attr('stroke',C.line2));
+    const oi = k-1, od = BD[oi];                // origine = dernière semaine connue
+    const xo = x(od);
+    fut.attr('x',xo).attr('width',Math.max(0,W-m.r-xo));
+    futL.attr('x',xo+8).text('futur — inconnu du modèle');
+    const pts = d3.range(lo,hi+1).map(i=>({d:BD[i],y:BT.reel[i],i}));
+    const ln = d3.line().defined(p=>p.y!=null).x(p=>x(p.d)).y(p=>y(p.y)).curve(d3.curveMonotoneX);
+    realPast.attr('d',ln(pts.filter(p=>p.i<=oi)));
+    realFut.attr('d',ln(pts.filter(p=>p.i>=oi)));
+    // prévisions à horizon h dont l'origine est ≤ origine courante  →  cible ≤ oi + h
+    const pp = d3.range(lo,hi+1).filter(i=>i<=oi+RP.h).map(i=>({d:BD[i],y:P[RP.h][i]}));
+    prevL.attr('stroke',mod.c).attr('d',ln(pp));
+    const fpts = [{d:od,y:BT.reel[oi]}].concat([1,2,3,4].map(h=>({d:BD[oi+h],y:P[h][oi+h],h})).filter(p=>p.d));
+    fan.attr('stroke',mod.c).attr('d',d3.line().x(p=>x(p.d)).y(p=>y(p.y))(fpts.filter(p=>p.y!=null)));
+    fanDots.selectAll('circle').data(fpts.slice(1)).join('circle').attr('r',p=>p.h===RP.h?4.5:3).attr('cx',p=>x(p.d)).attr('cy',p=>y(p.y))
+      .attr('fill',p=>p.h===RP.h?mod.c:C.bg).attr('stroke',mod.c).attr('stroke-width',1.5);
+    orig.attr('x1',xo).attr('x2',xo); origDot.attr('cx',xo).attr('cy',y(BT.reel[oi]));
+    document.getElementById('rp-origin').innerHTML = `Origine : <b>${fDate(od)}</b>`;
+    read.selectAll('div.rc').data([1,2,3,4]).join('div').attr('class','rc').html(h=>{ const i=oi+h, pr=P[h][i], re=BT.reel[i];
+      const e = (pr!=null&&re!=null)? pr-re : null;
+      return `+${h} sem. · ${BD[i]?TL.format('%e %b')(BD[i]):''}<div class="p" style="color:${h===RP.h?mod.c:C.ink}">${pr!=null?f0(pr):'—'}</div><span class="e">réel ${re!=null?f0(re):'—'} · écart ${e!=null?(e>=0?'+':'−')+f0(Math.abs(e)):'—'}</span>`; });
+  };
+  replayUpdate();
+}
+
+// ======================================================================
+// 05 MASE
+// ======================================================================
+function maseChart(el, first){
+  const W = el.clientWidth, H = 420, m={t:20,r:140,b:40,l:44};
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',H);
+  const x = d3.scalePoint().domain([1,2,3,4]).range([m.l+10,W-m.r]);
+  const y = d3.scaleLinear().domain([0.2,1.05]).range([H-m.b,m.t]);
+  svg.append('g').attr('class','gridline').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickSize(-(W-m.l-m.r+20)).tickFormat(f1))
+     .call(s=>s.selectAll('text').attr('class','lbl-faint').attr('x',-8)).call(s=>s.select('.domain').remove());
+  svg.append('g').attr('class','axis').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickSize(0).tickPadding(12).tickFormat(d=>`+${d} sem.`)).call(s=>s.select('.domain').remove());
+  svg.append('text').attr('class','lbl-faint').attr('x',m.l).attr('y',m.t-6).text('MASE · plus bas = meilleur');
+  // zone « mieux que le naïf »
+  svg.append('rect').attr('x',m.l).attr('width',W-m.l-m.r+20).attr('y',y(1)).attr('height',y(0.2)-y(1)).attr('fill',C.acc).attr('fill-opacity',.025);
+  const ln = d3.line().x((v,i)=>x(i+1)).y(v=>y(v)).curve(d3.curveMonotoneX);
+  const gs = svg.append('g').selectAll('g').data(MOD.slice().reverse()).join('g');
+  gs.each(function(d,j){
+    const g=d3.select(this), vals=BT.mase[d.k], key=d.k==='fourier';
+    const p=g.append('path').attr('fill','none').attr('stroke',d.c).attr('stroke-width',key?2.6:1.5).attr('d',ln(vals));
+    if(d.k==='naif') p.attr('stroke-dasharray','4 4');
+    g.selectAll('circle').data(vals).join('circle').attr('cx',(v,i)=>x(i+1)).attr('cy',v=>y(v)).attr('r',key?4.5:3.5).attr('fill',C.bg).attr('stroke',d.c).attr('stroke-width',1.6)
+      .on('pointerenter',(ev,v)=>{const i=vals.indexOf(v); showTip(`<div class="t"><span class="sw" style="background:${d.c}"></span>${d.n}</div>Horizon +${i+1} sem.<br>MASE <b>${f3(v)}</b><br>MAE ${f1(BT.mae[d.k][i])} cas / 100 000`,ev);})
+      .on('pointermove',moveTip).on('pointerleave',hideTip);
+    g.append('text').attr('class','lbl').attr('x',x(4)+12).attr('y',y(vals[3])+4).attr('fill',d.c).text(d.n);
+    if(first) { drawIn(p,1300,300+j*180); g.selectAll('circle,text').attr('opacity',0).transition().delay(1300+j*180).duration(400).attr('opacity',1); }
+  });
+  // anti-chevauchement des étiquettes de fin
+  const labs = svg.selectAll('text.lbl').nodes().map(n=>({n,y:+n.getAttribute('y')})).sort((a,b)=>a.y-b.y);
+  for(let i=1;i<labs.length;i++) if(labs[i].y-labs[i-1].y<14){ labs[i].y=labs[i-1].y+14; labs[i].n.setAttribute('y',labs[i].y); }
+}
+function maseTable(){
+  const H=[1,2,3,4], t=d3.select('#mase-table');
+  const best = H.map((h,i)=>d3.min(MOD,d=>BT.mase[d.k][i]));
+  t.append('thead').append('tr').selectAll('th').data(['Modèle',...H.map(h=>`+${h}`)]).join('th').text(d=>d);
+  const rows = t.append('tbody').selectAll('tr').data(MOD).join('tr').classed('hl',d=>d.k==='fourier');
+  rows.append('td').html(d=>`<span class="sw" style="background:${d.c}"></span>${d.n}`);
+  rows.selectAll('td.v').data(d=>BT.mase[d.k].map((v,i)=>({v,best:v===best[i]&&d.k!=='naif'}))).join('td').attr('class',d=>'v'+(d.best?' best':'')).text(d=>f3(d.v));
+  const g1 = 1-BT.mase.fourier[0];
+  document.getElementById('callout').innerHTML = `À une semaine, Fourier + ARIMA divise l'erreur du naïf saisonnier par <em>${f1(1/BT.mase.fourier[0])}</em>.`;
+  document.getElementById('f-gain').textContent = '−'+Math.round(g1*100);
+}
+
+// ======================================================================
+// 06 PICS + COVID
+// ======================================================================
+function peaksChart(el){
+  const data = D.pic_sarima.map(d=>({s:+d.saison,dec:d.decalage_sem,amp:d['err_amplitude_%']}));
+  const W = el.clientWidth, rh=30, m={t:30,r:12,b:10,l:70}, H=m.t+data.length*rh+m.b;
+  const mid = m.l+(W-m.l-m.r)*0.42;
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',H);
+  const xd = d3.scaleLinear().domain([0,13]).range([m.l,mid-24]);
+  const xa = d3.scaleLinear().domain([-20,120]).range([mid+8,W-m.r]);
+  svg.append('text').attr('class','lbl-faint').attr('x',m.l).attr('y',12).text('décalage de date (sem.)');
+  svg.append('text').attr('class','lbl-faint').attr('x',mid+8).attr('y',12).text('erreur d’amplitude (%)');
+  [0,2,5,13].forEach(v=>svg.append('text').attr('class','lbl-faint').attr('x',xd(v)).attr('y',H).attr('text-anchor','middle').text(v));
+  svg.append('line').attr('x1',xa(0)).attr('x2',xa(0)).attr('y1',m.t-6).attr('y2',H-m.b).attr('stroke',C.line2);
+  [0,25,50,100].forEach(v=>svg.append('text').attr('class','lbl-faint').attr('x',xa(v)).attr('y',H).attr('text-anchor','middle').text(v));
+  svg.append('rect').attr('x',xd(0)).attr('width',xd(2)-xd(0)).attr('y',m.t-6).attr('height',data.length*rh).attr('fill',C.acc).attr('fill-opacity',.05);
+  svg.append('rect').attr('x',xa(-25<-20?-20:-20)).attr('width',xa(25)-xa(-20)).attr('y',m.t-6).attr('height',data.length*rh).attr('fill',C.acc).attr('fill-opacity',.05);
+  const row = svg.selectAll('g.r').data(data).join('g').attr('class','r').attr('transform',(d,i)=>`translate(0,${m.t+i*rh})`);
+  const out = d=>d.s===2020;
+  row.append('text').attr('class','lbl').attr('x',0).attr('y',rh/2).attr('fill',d=>out(d)?C.acc:C.muted).text(d=>`${d.s}-${String(d.s+1).slice(2)}`);
+  row.append('line').attr('x1',xd(0)).attr('x2',d=>xd(d.dec)).attr('y1',rh/2-4).attr('y2',rh/2-4).attr('stroke',d=>out(d)?C.acc:C.line2).attr('stroke-width',1.5);
+  row.append('circle').attr('cx',d=>xd(d.dec)).attr('cy',rh/2-4).attr('r',4).attr('fill',d=>out(d)?C.acc:C.ink);
+  row.append('rect').attr('x',d=>xa(Math.min(0,d.amp))).attr('width',d=>Math.abs(xa(d.amp)-xa(0))).attr('y',rh/2-9).attr('height',10).attr('rx',2)
+     .attr('fill',d=>out(d)?C.acc:C.ink).attr('fill-opacity',d=>out(d)?.9:.55);
+  row.append('text').attr('class','lbl-faint').attr('x',d=>xa(Math.max(0,d.amp))+6).attr('y',rh/2-1).text(d=>(d.amp>0?'+':'')+f1(d.amp)+' %');
+  row.append('rect').attr('width',W).attr('height',rh).attr('fill','transparent')
+    .on('pointerenter',(ev,d)=>showTip(`<div class="t">Saison ${d.s}-${d.s+1}</div>pic prévu à <b>${d.dec}</b> sem. du réel<br>amplitude : <b>${(d.amp>0?'+':'')+f1(d.amp)} %</b>${out(d)?'<br><span style="color:'+C.acc+'">pas de vrai pic (COVID)</span>':''}`,ev))
+    .on('pointermove',moveTip).on('pointerleave',hideTip);
+}
+function covidChart(el, first){
+  const c = D.covid, W = el.clientWidth, H = 300, m={t:14,r:10,b:28,l:40};
+  const hist = c.hist_d.map((d,i)=>({d:parse(d),y:c.hist_y[i]})).filter(p=>p.d>=parse('2019-08-01')), prev=c.prev_d.map((d,i)=>({d:parse(d),y:c.prev_y[i]})), reel=c.reel_d.map((d,i)=>({d:parse(d),y:c.reel_y[i]}));
+  const all = hist.concat(prev,reel);
+  const svg = d3.select(el).html('').append('svg').attr('width',W).attr('height',H);
+  const x = d3.scaleTime().domain(d3.extent(all,d=>d.d)).range([m.l,W-m.r]);
+  const y = d3.scaleLinear().domain([0,d3.max(all,d=>d.y)*1.08]).nice().range([H-m.b,m.t]);
+  svg.append('g').attr('class','gridline').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W-m.l-m.r)).tickFormat(f0))
+     .call(s=>s.selectAll('text').attr('class','lbl-faint').attr('x',-8)).call(s=>s.select('.domain').remove());
+  svg.append('g').attr('class','axis').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).ticks(5).tickSize(0).tickPadding(10).tickFormat(d=>d.getMonth()===0?fYear(d):TL.format('%b')(d))).call(s=>s.select('.domain').attr('stroke',C.line2));
+  const ln = d3.line().x(d=>x(d.d)).y(d=>y(d.y)).curve(d3.curveMonotoneX);
+  const sep = parse('2020-09-01');
+  svg.append('line').attr('x1',x(sep)).attr('x2',x(sep)).attr('y1',m.t).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-opacity',.35).attr('stroke-dasharray','2 3');
+  svg.append('text').attr('class','lbl-faint').attr('x',x(sep)-6).attr('y',m.t+10).attr('text-anchor','end').text('1er sept. 2020');
+  svg.append('path').attr('d',ln(hist)).attr('fill','none').attr('stroke',C.faint).attr('stroke-width',1.3);
+  const pp = svg.append('path').attr('d',ln(prev)).attr('fill','none').attr('stroke',C.acc).attr('stroke-width',2).attr('stroke-dasharray','5 4');
+  const rp = svg.append('path').attr('d',ln(reel)).attr('fill','none').attr('stroke',C.ink).attr('stroke-width',2);
+  const pk = prev.reduce((a,b)=>b.y>a.y?b:a);
+  svg.append('text').attr('class','anno').attr('x',x(pk.d)-10).attr('y',y(pk.y)+4).attr('text-anchor','end').attr('fill',C.acc).text(`prévu : ${f0(pk.y)}`);
+  const rk = reel.reduce((a,b)=>b.y>a.y?b:a);
+  svg.append('text').attr('class','anno').attr('x',x(rk.d)).attr('y',y(rk.y)-14).attr('text-anchor','middle').text(`observé : ${f0(rk.y)}`);
+  const lg = svg.append('g').attr('transform',`translate(${m.l+6},${m.t+6})`);
+  [['historique',C.faint,null],['prévision SARIMA',C.acc,'5 4'],['réalisé',C.ink,null]].forEach(([t,c,da],i)=>{ const gg=lg.append('g').attr('transform',`translate(0,${i*17})`); gg.append('line').attr('x2',18).attr('y1',-4).attr('y2',-4).attr('stroke',c).attr('stroke-width',2).attr('stroke-dasharray',da); gg.append('text').attr('class','lbl').attr('x',26).text(t); });
+  if(first){ drawIn(rp,1400,200); }
+}
+
+// ======================================================================
+// orchestration
+// ======================================================================
+register('hero-chart', heroChart);
+register('focus', focusChart);
+register('radial', radialChart);
+register('heat', heatChart);
+register('replay', (el)=>{ replayChart(el); });
+register('mase', maseChart);
+register('peaks', peaksChart);
+register('covid', covidChart);
+buildControls(); maseTable(); stripChart();
+
+const io = new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting) return;
+  const c = charts.find(c=>c.el===e.target);
+  if(c && !c.seen){ c.seen=true; c.draw(c.el,true); }
+  if(e.target.classList.contains('rv')) { e.target.classList.add('in'); io.unobserve(e.target); }
+}),{rootMargin:'0px 0px -12% 0px'});
+charts.forEach(c=>io.observe(c.el));
+document.querySelectorAll('.rv').forEach(el=>io.observe(el));
+
+let rt; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>{ charts.forEach(c=>{ if(c.seen) c.draw(c.el,false); }); stripChart(); },160); });
+
+// compteurs du hero
+document.getElementById('f-saisons').dataset.count = SEASONS.length;
+document.getElementById('f-origines').dataset.count = BD.length;
+document.getElementById('f-origines-k').textContent = `semaines de backtest, ${fYear(BD[0])} → ${fYear(BD[BD.length-1])}`;
+document.querySelectorAll('[data-count]').forEach(el=>countUp(el,+el.dataset.count,v=>f0(v)));
+
+// barre de progression + section active
+const top = document.getElementById('top'), prog = document.getElementById('progress');
+const links = [...document.querySelectorAll('#nav a')], secs = links.map(a=>document.querySelector(a.getAttribute('href')));
+addEventListener('scroll',()=>{
+  const h = document.documentElement; const p = h.scrollTop/(h.scrollHeight-h.clientHeight);
+  prog.style.width = (p*100)+'%'; top.classList.toggle('scrolled', h.scrollTop>20);
+  let cur=-1; secs.forEach((s,i)=>{ if(s.getBoundingClientRect().top < innerHeight*0.4) cur=i; });
+  links.forEach((a,i)=>a.classList.toggle('on',i===cur));
+},{passive:true});
+})();
+</script>
+</body>
+</html>
